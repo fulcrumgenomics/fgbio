@@ -58,7 +58,7 @@ unless the read and reference bases are the same, ignoring case (as HTSJDK and o
 another IUPAC code) in both the read and the reference is therefore a match.  This differs from the SAM
 specification's NM definition, under which only `A`, `C`, `G`, and `T` bases can match.  With
 `--samtools-mismatches`, a read and reference base that are both `N` are a mismatch instead (as samtools does).
-Repaired SA tag entries use the same edit distance.  UQ is removed if the read has no base qualities.  The BQ,
+Repaired SA tag entries use the same edit distance.  UQ is removed if the read has no base qualities.  The BQ, PT,
 minimap2 cs, ds, and de tags are removed when the alignment edit path changes, but kept when only M versus =/X
 notation changes.  The de tag is also removed when adjacent indel operators are coalesced.
 The alignment score (AS) is not changed, even when indels are merged or trimmed.  The CIGAR uses match (`=`) and mismatch (`X`) operators, with the same definition of a mismatch, when
@@ -97,7 +97,10 @@ requirement.
 
 Reads with an unavailable query name (`*`) are not grouped with other reads, so their mate information and SA tags
 are not updated.  Unpaired reads that share a query name with another unpaired read are written without updating
-their SA tags, and with `--leading-indel-mode Filter` only those reads with a leading indel are removed.
+their SA tags, and with `--leading-indel-mode Filter` only those reads with a leading indel are removed.  Unpaired
+reads that share a query name with a pair are kept separate from the pair, and their SA tags are not updated.  With
+`--leading-indel-mode Filter`, they are removed together if any has a leading indel, unless more than one is a
+primary alignment, in which case only those with a leading indel are removed.
 
 ## Arguments
 
