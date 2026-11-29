@@ -70,10 +70,11 @@ those whose alignment did not change; existing ms scores are preserved and absen
 start, insert size, and MC tag of secondary reads are updated from their mate's primary alignment only when its
 original reference, start, and strand agree, and its MC (if present) exactly matches the original primary CIGAR.
 The positions, CIGARs, and edit distances in SA tags are updated.  An SA tag entry is matched against the original start and CIGAR, accepting exact CIGARs and minimap2-style summaries
-(end clips, the smaller of the aligned query and reference spans as M, then any net I or D).  Hard and soft clips,
-and M versus =/X, are treated equivalently.  An entry is updated only when exactly one alignment of the template
+(end clips, the smaller of the aligned query and reference spans as M, then any net I or D) with a matching MAPQ.
+Hard and soft clips, and M versus =/X, are treated equivalently.  An entry is updated only when exactly one alignment of the template
 matches either form, otherwise it is left unchanged and counted.  Templates with more than two segments are not
-supported: the tool fails on a middle segment (a paired record with both the first and last segment flags set).
+supported: the tool fails on a middle segment (a paired record with both or neither of the first and last segment
+flags set).
 
 Records are grouped by query name before any alignments are changed.  Coordinate and template-coordinate input is
 sorted into query name order, then sorted into coordinate or template-coordinate order after repairs, in every
