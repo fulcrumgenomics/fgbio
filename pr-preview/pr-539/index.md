@@ -41,8 +41,8 @@ If the reported version on the first line starts with `1.8` or higher, you are a
 
 Once you have Java installed and a release downloaded you can run:
 
-* Run `java -jar fgbio-4.1.2-d339b9e-SNAPSHOT.jar` to get a list of available tools
-* Run `java -jar fgbio-4.1.2-d339b9e-SNAPSHOT.jar <Tool Name>` to see detailed usage instructions on any tool
+* Run `java -jar fgbio-4.1.2-d804199-SNAPSHOT.jar` to get a list of available tools
+* Run `java -jar fgbio-4.1.2-d804199-SNAPSHOT.jar <Tool Name>` to see detailed usage instructions on any tool
 
 When running tools we recommend the following set of Java options as a starting point though individual tools may need more or less memory depending on the input data:
 
@@ -61,11 +61,12 @@ alias fgbio="java -Xmx4g -XX:+AggressiveOpts -XX:+AggressiveHeap -jar /path/to/f
 Each tool has detailed usage and argument documentation that can be viewed at the command line by running the tool in question with no arguments.
 
 Documentation is also available online:
-* Tool usage documentation is available [here](tools/latest)
-* Documentation of the various metrics files is available [here](metrics/latest)
+* [Tool usage documentation](tools/latest)
+* [Metrics file documentation](metrics/latest)
 * API documentation for developers is available through [javadoc.io](http://www.javadoc.io/doc/com.fulcrumgenomics/fgbio_2.13).
-* Web utility for validating [Read Structures](https://github.com/fulcrumgenomics/fgbio/wiki/Read-Structures) is available [here](validate-read-structure.html)
-* Web utility for validating a Sample Sheet for [DemuxFastqs](http://fulcrumgenomics.github.io/fgbio/tools/latest/DemuxFastqs.html) is available [here](validate-sample-sheet.html)
+* [Read Structure validator](validate-read-structure.html) for validating [Read Structures](https://github.com/fulcrumgenomics/fgbio/wiki/Read-Structures)
+* [Sample Sheet validator](validate-sample-sheet.html) for [DemuxFastqs](http://fulcrumgenomics.github.io/fgbio/tools/latest/DemuxFastqs.html)
+* [NCBI assembly report to SAM sequence dictionary](ncbi-assembly-report-to-sam-dict.html) for building a sequence dictionary with alternate contig names
 
 ## Getting Help
 
