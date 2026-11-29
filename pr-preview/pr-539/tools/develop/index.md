@@ -4,7 +4,7 @@ title: fgbio tools
 
 # fgbio tools
 
-The following tools are available in fgbio version 4.1.2-d804199-SNAPSHOT.
+The following tools are available in fgbio version 4.1.2-ec6469e-SNAPSHOT.
 ## Basecalling
 
 Tools for manipulating basecalling data.
