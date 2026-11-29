@@ -4,7 +4,7 @@ title: fgbio tools
 
 # fgbio tools
 
-The following tools are available in fgbio version 4.1.2-eeca0e6-SNAPSHOT.
+The following tools are available in fgbio version 4.1.2-fc8da6f-SNAPSHOT.
 ## Basecalling
 
 Tools for manipulating basecalling data.
@@ -64,6 +64,7 @@ Tools for manipulating SAM, BAM, or related data.
 |[FilterBam](FilterBam.md)|Filters reads out of a BAM file|
 |[FindSwitchbackReads](FindSwitchbackReads.md)|Finds reads where a template switch occurred during library construction|
 |[FindTechnicalReads](FindTechnicalReads.md)|Find reads that are from technical or synthetic sequences in a BAM file|
+|[LeftAlignIndels](LeftAlignIndels.md)|Left-aligns indels in a SAM/BAM file|
 |[RandomizeBam](RandomizeBam.md)|Randomizes the order of reads in a SAM or BAM file|
 |[RemoveSamTags](RemoveSamTags.md)|Removes SAM tags from a SAM or BAM file|
 |[SetMateInformation](SetMateInformation.md)|Adds and/or fixes mate information on paired-end reads|
