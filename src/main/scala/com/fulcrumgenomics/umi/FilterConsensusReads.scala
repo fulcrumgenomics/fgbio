@@ -367,7 +367,7 @@ class FilterConsensusReads
   /** Reverses an short[]. */
   private def reverse(arr: Array[Short]): Array[Short] = if (arr != null) {
     val lastIndex = arr.length - 1
-    forloop (from=0, until=lastIndex/2) { i =>
+    forloop (from=0, until=arr.length/2) { i =>
       val tmp = arr(i)
       arr(i) = arr(lastIndex - i)
       arr(lastIndex - i) = tmp
