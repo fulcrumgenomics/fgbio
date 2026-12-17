@@ -258,7 +258,41 @@ class FilterConsensusReadsTest extends UnitSpec {
     }
   }
 
+  for (length <- Seq(1, 2, 4, 5, 150, 151);
+       lowSupportIndex <- Seq(0, (length - 1) / 2).distinct;
+       reverseTags <- Seq(true, false);
+       maskByDepth <- Seq(true, false)) {
+    it should s"mask the correct base with length=$length, index=$lowSupportIndex, reverseTags=$reverseTags, maskByDepth=$maskByDepth" in {
+      val depths = Array.fill[Short](length)(9)
+      val errors = Array.fill[Short](length)(0)
+      if (maskByDepth) depths(lowSupportIndex) = 1 else errors(lowSupportIndex) = 3
+
+      val builder = new SamBuilder(readLength=length, baseQuality=40, sort=Some(Queryname))
+      builder.addPair(name="q1", start1=100, start2=400).foreach { rec =>
+        tag(rec, minDepth=depths.min.toInt, depth=9, readErr=0f, depths=depths.clone(), errors=errors.clone())
+      }
+      val out = makeTempFile("filtered.", ".bam")
+      new FilterConsensusReads(input=builder.toTempFile(), output=out, ref=ref, reversePerBaseTags=reverseTags,
+        minBaseQuality=10.toByte, minReads=Seq(3), maxNoCalls=1).execute()
+
+      val recs = readBamRecs(out)
+      recs.size shouldBe 2
+      recs.map(_.negativeStrand) should contain theSameElementsAs Seq(false, true)
+      recs.foreach { rec =>
+        val reverse = reverseTags && rec.negativeStrand
+        val maskedIndex = if (reverse) length - 1 - lowSupportIndex else lowSupportIndex
+        rec.basesString shouldBe ("A" * maskedIndex + "N" + "A" * (length - maskedIndex - 1))
+        rec.quals shouldBe Array.tabulate[Byte](length)(i => if (i == maskedIndex) Q2 else 40.toByte)
+        rec[Array[Short]](ConsensusTags.PerBase.RawReadCount) shouldBe (if (reverse) depths.reverse else depths)
+        rec[Array[Short]](ConsensusTags.PerBase.RawReadErrors) shouldBe (if (reverse) errors.reverse else errors)
+      }
+    }
+  }
+
   it should "reverse the per-base duplex tags only when requested" in {
+    import ConsensusTags.PerBase._
+    val numericTags = Seq(RawReadCount, RawReadErrors, AbRawReadCount, AbRawReadErrors, BaRawReadCount, BaRawReadErrors)
+    val values = Array.tabulate[Short](10)(i => (i + 1).toShort)
     val path = Files.createTempFile("SamRecordSet.", ".bam")
 
     {
@@ -275,6 +309,7 @@ class FilterConsensusReadsTest extends UnitSpec {
       good2.negativeStrand = true
       good2.name = good1.name
       SamPairUtil.setMateInfo(good1.asSam, good2.asSam)
+      Seq(good1, good2).foreach { rec => numericTags.foreach { tag => rec(tag) = values.clone() } }
       path.toFile.deleteOnExit()
       val writer = SamWriter(path, DuplexBuilder.header, sort=DuplexBuilder.sort)
       writer += good1
@@ -291,6 +326,9 @@ class FilterConsensusReadsTest extends UnitSpec {
       recs.size shouldBe 2
       recs.exists(_.negativeStrand) shouldBe true
       recs.foreach { rec =>
+        numericTags.foreach { tag =>
+          rec[Array[Short]](tag) shouldBe (if (reverseTags && rec.negativeStrand) values.reverse else values)
+        }
         if (reverseTags && rec.negativeStrand) {
           val abBases = rec[String](ConsensusTags.PerBase.AbConsensusBases)
           val abQuals = rec[String](ConsensusTags.PerBase.AbConsensusQuals)
