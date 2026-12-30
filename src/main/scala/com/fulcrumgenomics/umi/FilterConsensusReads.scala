@@ -30,7 +30,7 @@ import com.fulcrumgenomics.bam.api.{SamOrder, SamRecord, SamSource, SamWriter}
 import com.fulcrumgenomics.cmdline.{ClpGroups, FgBioTool}
 import com.fulcrumgenomics.commons.util.LazyLogging
 import com.fulcrumgenomics.sopt.{arg, clp}
-import com.fulcrumgenomics.util.Io
+import com.fulcrumgenomics.util.{Io, Sequences}
 import com.fulcrumgenomics.util.NumericTypes.PhredScore
 import htsjdk.samtools.util.SequenceUtil
 
@@ -348,9 +348,9 @@ class FilterConsensusReads
   private def reverseConsensusTagsIfNeeded(rec: SamRecord): Unit = if (reversePerBaseTags && rec.negativeStrand) {
     ConsensusTags.PerBase.TagsToReverse.foreach { tag =>
       rec.get[Any](tag).foreach {
-        case short: Array[Short] => rec(tag) = reverse(short)
+        case short: Array[Short] => Sequences.reverse(short); rec(tag) = short
         case string: String      => rec(tag) = string.reverse
-        case _ => throw new IllegalArgumentException(s"Tag '$tag' must be of type Array[Short] or String, was ${tag.getClass.getSimpleName}")
+        case other => throw new IllegalArgumentException(s"Tag '$tag' must be of type Array[Short] or String, was ${other.getClass.getSimpleName}")
       }
     }
   }
@@ -363,17 +363,6 @@ class FilterConsensusReads
       }
     }
   }
-
-  /** Reverses an short[]. */
-  private def reverse(arr: Array[Short]): Array[Short] = if (arr != null) {
-    val lastIndex = arr.length - 1
-    forloop (from=0, until=lastIndex/2) { i =>
-      val tmp = arr(i)
-      arr(i) = arr(lastIndex - i)
-      arr(lastIndex - i) = tmp
-    }
-    arr
-  } else { arr }
 }
 
 object DuplexConsensusPerBaseValues {
