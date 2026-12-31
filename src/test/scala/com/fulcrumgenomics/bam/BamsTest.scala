@@ -274,6 +274,30 @@ class BamsTest extends UnitSpec {
     rec[Int]("UQ")    shouldBe 40
   }
 
+  Seq("lower" -> "acgtacgtacgtacgt", "upper" -> "ACGTACGTACGTACGT", "mixed" -> "aCgTAcGtacgtacgt").foreach { case (refCase, refBases) =>
+    it should s"write upper case MD bases, and the same NM and UQ, for a reference in $refCase case" in {
+      val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=6, baseQuality=20)
+      val rec     = builder.addFrag(start=1, cigar="4M2D2M", bases="ATGNGT").get
+      val ref     = new ReferenceSequence("chr1", 0, refBases.getBytes)
+      Bams.regenerateNmUqMdTags(rec, ref)
+      rec[String]("MD")    shouldBe "1C1T0^AC2"
+      rec[Int]("NM")       shouldBe 4
+      rec[Int]("UQ")       shouldBe 40
+      ref.getBaseString    shouldBe refBases // the reference is shared across records, so must not be modified
+    }
+  }
+
+  it should "treat a lower case reference n the same as an upper case N" in {
+    val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=4, baseQuality=20)
+    Seq("AnnT", "ANNT").foreach { refBases =>
+      val rec = builder.addFrag(start=1, cigar="4M", bases="ANCT").get
+      Bams.regenerateNmUqMdTags(rec, new ReferenceSequence("chr1", 0, refBases.getBytes))
+      rec[String]("MD") shouldBe "2N1"
+      rec[Int]("NM")    shouldBe 1
+      rec[Int]("UQ")    shouldBe 20
+    }
+  }
+
   "Bams.insertCoordinates" should "fail on fragments and inappropriate pairs" in {
     val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=10, baseQuality=20)
     builder.addFrag(start=100).foreach(r => an[Exception] shouldBe thrownBy { Bams.insertCoordinates(r) })

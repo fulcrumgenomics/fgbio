@@ -33,7 +33,6 @@ import com.fulcrumgenomics.util.{Amplicon, AmpliconDetector, Io, ProgressLogger}
 import htsjdk.samtools.SAMFileHeader.SortOrder
 import htsjdk.samtools._
 import htsjdk.samtools.reference.ReferenceSequenceFileWalker
-import htsjdk.samtools.util._
 
 import scala.collection.BufferedIterator
 
@@ -169,13 +168,7 @@ class TrimPrimers
 
   /** Recalculates the MD, NM, and UQ tags on aligned records. */
   def recalculateTags(rec: SamRecord, walker: ReferenceSequenceFileWalker): Unit = {
-    if (rec.mapped) {
-      val refBases = walker.get(rec.refIndex).getBases
-      SequenceUtil.calculateMdAndNmTags(rec.asSam, refBases, true, true)
-      if (rec.quals != null && rec.quals.length != 0) {
-        rec(SAMTag.UQ.name) = SequenceUtil.sumQualitiesOfMismatches(rec.asSam, refBases, 0)
-      }
-    }
+    if (rec.mapped) Bams.regenerateNmUqMdTags(rec, walker.get(rec.refIndex))
   }
 
   /** Trims all the reads for a given template. */

@@ -27,7 +27,7 @@ package com.fulcrumgenomics.bam
 import com.fulcrumgenomics.FgBioDef._
 import com.fulcrumgenomics.bam.api.{SamOrder, SamRecord}
 import com.fulcrumgenomics.testing.SamBuilder.{Minus, Plus}
-import com.fulcrumgenomics.testing.{DovetailPairs, SamBuilder, UnitSpec}
+import com.fulcrumgenomics.testing.{DovetailPairs, ReferenceSetBuilder, SamBuilder, UnitSpec}
 import com.fulcrumgenomics.util.{Amplicon, AmpliconDetector, Io, Metric}
 import htsjdk.samtools.util.CoordMath
 import htsjdk.samtools.{CigarOperator => Op}
@@ -177,6 +177,49 @@ class TrimPrimersTest extends UnitSpec {
 
         rec[Int]("NM") shouldBe expectedNm
       }
+    }
+  }
+
+  it should "write upper case bases in the MD tag when the reference is soft-masked" in {
+    val refBuilder = new ReferenceSetBuilder
+    refBuilder.add("chr1").add("a", 1000)
+    val softMasked = refBuilder.toTempFile()
+
+    val builder = new SamBuilder(readLength=readLength, sort=Some(SamOrder.Coordinate))
+    val bases   = "A" * 25 + "G" + "A" * 24
+    builder.addPair("q1", start1=100, start2=CoordMath.getStart(219, readLength), bases1=bases, bases2=bases)
+    val newBam  = makeTempFile("trimmed.", ".bam")
+    new TrimPrimers(input=builder.toTempFile(), output=newBam, primers=primers, hardClip=false, ref=Some(softMasked)).execute()
+
+    val reads = readBamRecs(newBam)
+    reads should have size 2
+    reads.foreach { rec =>
+      // The primers are 20bp, so the mismatch is 5bp into the forward read's alignment and 25bp into the reverse read's
+      rec[String]("MD") shouldBe (if (rec.positiveStrand) "5A24" else "25A4")
+      rec[Int]("NM")    shouldBe 1
+      rec[Int]("UQ")    shouldBe 30
+    }
+  }
+
+  it should "leave the NM, UQ, and MD tags of an unmapped input read as they are when given a reference" in {
+    val refBuilder = new ReferenceSetBuilder
+    refBuilder.add("chr1").add("A", 1000)
+
+    val builder = new SamBuilder(readLength=readLength, sort=Some(SamOrder.Coordinate))
+    builder.addPair("q1", start1=100, unmapped2=true).filter(_.unmapped).foreach { rec =>
+      rec("NM") = 7
+      rec("UQ") = 7
+      rec("MD") = "50"
+    }
+    val newBam = makeTempFile("trimmed.", ".bam")
+    new TrimPrimers(input=builder.toTempFile(), output=newBam, primers=primers, hardClip=false, ref=Some(refBuilder.toTempFile())).execute()
+
+    val unmapped = readBamRecs(newBam).filter(_.unmapped)
+    unmapped should have size 1
+    unmapped.foreach { rec =>
+      rec[Int]("NM")    shouldBe 7
+      rec[Int]("UQ")    shouldBe 7
+      rec[String]("MD") shouldBe "50"
     }
   }
 
