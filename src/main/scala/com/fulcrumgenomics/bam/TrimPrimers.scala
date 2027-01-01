@@ -193,9 +193,11 @@ class TrimPrimers
             case Some(amplicon) =>
               val leftClip  = amplicon.leftPrimerLength
               val rightClip = amplicon.rightPrimerLength
+              // Read the strand before clipping, since clipping can unmap R1, which resets it to the positive strand
+              val r1IsPositive = r1.positiveStrand
               readsToClip.foreach { rec =>
-                // Note: r1.positiveStrand means that r1 is the "left" read, so we should clip on the left
-                val toClip = if (rec.firstOfPair == r1.positiveStrand) leftClip else rightClip
+                // Note: r1IsPositive means that r1 is the "left" read, so we should clip on the left
+                val toClip = if (rec.firstOfPair == r1IsPositive) leftClip else rightClip
                 this.clipper.clip5PrimeEndOfRead(rec, toClip)
               }
             case None =>
@@ -219,8 +221,11 @@ class TrimPrimers
           case Some(amplicon) =>
             val leftClip  = amplicon.leftPrimerLength
             val rightClip = amplicon.rightPrimerLength
+            // Read the strand before clipping, since clipping can unmap R1, which resets it to the positive strand
+            val r1IsPositive = r1.positiveStrand
             readsToClip.foreach { rec =>
-              val toClip = if (r1.positiveStrand) leftClip else rightClip
+              // Note: there can be supplementary or secondary R2s even when there is no primary R2
+              val toClip = if ((!rec.paired || rec.firstOfPair) == r1IsPositive) leftClip else rightClip
               this.clipper.clip5PrimeEndOfRead(rec, toClip)
             }
           case None =>

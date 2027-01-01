@@ -321,4 +321,134 @@ class TrimPrimersTest extends UnitSpec {
     b1.cigar shouldBe a1.cigar
     b2.cigar shouldBe a2.cigar
   }
+
+  /** Primers whose lengths differ on the left (10bp) and right (30bp), plus a longer primer elsewhere so that reads
+    * trimmed by the maximum primer length (40bp) can be told apart from those trimmed by either one. */
+  private val unequalPrimers: Seq[Amplicon] = Seq(
+    Amplicon("chr1", 100, 109, 200, 229),
+    Amplicon("chr1", 1000, 1039, 1100, 1139)
+  )
+
+  /** As `unequalPrimers`, but with only the right primers, as `--first-of-pair` requires one primer per amplicon. */
+  private val unequalRightPrimers: Seq[Amplicon] = Seq(
+    Amplicon("chr1", -1, -1, 200, 229),
+    Amplicon("chr1", -1, -1, 1100, 1139)
+  )
+
+  /** A primary alignment at one of the `unequalPrimers`, and the cigar expected after trimming (None if unmapped). */
+  private case class Primary(start: Int, strand: SamBuilder.Strand, cigar: String, expected: Option[String]) {
+    private val primerLength: Int = if (strand == Plus) 10 else 30
+
+    /** The cigar expected for a 50M supplementary of this read, which is trimmed by this read's primer length. */
+    def supplementary(strand: SamBuilder.Strand): Option[String] = Some {
+      if (strand == Plus) s"${primerLength}S${readLength - primerLength}M" else s"${readLength - primerLength}M${primerLength}S"
+    }
+
+    /** The cigars expected for the two supplementaries of this read from [[addSupplementaries]]. */
+    def supplementaries: Seq[Option[String]] = Seq(Plus, Minus).map(supplementary)
+  }
+
+  private val forward     = Primary(start=100, strand=Plus,  cigar="50M",    expected=Some("10S40M"))
+  private val forwardLost = Primary(start=100, strand=Plus,  cigar="10M40S", expected=None)
+  private val reverse     = Primary(start=180, strand=Minus, cigar="50M",    expected=Some("20M30S"))
+  private val reverseLost = Primary(start=200, strand=Minus, cigar="20S30M", expected=None)
+
+  private def queryNameBuilder: SamBuilder = new SamBuilder(readLength=readLength, sort=Some(SamOrder.Queryname))
+
+  /** Adds a forward and then a reverse 50M supplementary for both R1 and R2, so that one of the supplementaries of each
+    * read is on the opposite strand to its primary. */
+  private def addSupplementaries(builder: SamBuilder): Unit = {
+    builder.addPair("q1", start1=2000, strand1=Plus,  start2=3000, strand2=Plus).foreach(_.supplementary = true)
+    builder.addPair("q1", start1=4000, strand1=Minus, start2=5000, strand2=Minus).foreach(_.supplementary = true)
+  }
+
+  /** Trims the records and returns their cigars (None if unmapped), with primaries before supplementaries, then R1 before
+    * R2, and then by position. */
+  private def trim(recs: Iterable[SamRecord], amplicons: Seq[Amplicon], firstOfPair: Boolean = false): Seq[Option[String]] = {
+    val primers = makeTempFile("primers.", ".txt")
+    Metric.write(path=primers, amplicons)
+    val builder = queryNameBuilder
+    builder ++= recs
+    val out = makeTempFile("trimmed.", ".bam")
+    new TrimPrimers(input=builder.toTempFile(), output=out, primers=primers, firstOfPair=firstOfPair).execute()
+    readBamRecs(out)
+      .sortBy(rec => (rec.supplementary, rec.paired && rec.secondOfPair, rec.start))
+      .map(rec => if (rec.unmapped) None else Some(rec.cigar.toString))
+  }
+
+  Seq(
+    ("neither read loses its alignment",   reverse,     forward),
+    ("a reverse R1 loses its alignment",   reverseLost, forward),
+    ("a forward R1 loses its alignment",   forwardLost, reverse),
+    ("a reverse R2 loses its alignment",   forward,     reverseLost),
+    ("a forward R2 loses its alignment",   reverse,     forwardLost),
+    ("both reads lose their alignments",   reverseLost, forwardLost),
+  ).foreach { case (description, r1, r2) =>
+    it should s"trim each read in a pair, and its supplementaries, by its own primer's length when $description" in {
+      val builder = queryNameBuilder
+      builder.addPair("q1", start1=r1.start, strand1=r1.strand, cigar1=r1.cigar, start2=r2.start, strand2=r2.strand, cigar2=r2.cigar)
+      addSupplementaries(builder)
+
+      trim(builder, unequalPrimers) should contain theSameElementsInOrderAs {
+        Seq(r1.expected, r2.expected) ++ r1.supplementaries ++ r2.supplementaries
+      }
+    }
+  }
+
+  it should "trim the R1 supplementaries by the R1 primer's length when a reverse R1 loses its alignment with --first-of-pair" in {
+    val builder = queryNameBuilder
+    builder.addPair("q1", start1=reverseLost.start, strand1=Minus, cigar1=reverseLost.cigar, start2=100, strand2=Plus)
+    addSupplementaries(builder)
+
+    trim(builder, unequalRightPrimers, firstOfPair=true) should contain theSameElementsInOrderAs {
+      Seq(None, Some("50M")) ++ reverseLost.supplementaries ++ Seq(Some("50M"), Some("50M"))
+    }
+  }
+
+  // The expected R2 supplementaries are those of the R2 primary that would pair with the R1, on the opposite strand
+  Seq(
+    ("a forward R1 keeps its alignment",   forward,     reverse),
+    ("a forward R1 loses its alignment",   forwardLost, reverse),
+    ("a reverse R1 keeps its alignment",   reverse,     forward),
+    ("a reverse R1 loses its alignment",   reverseLost, forward),
+  ).foreach { case (description, r1, absentR2) =>
+    /** Builds a template with an R1 primary, and supplementaries of R1 and R2, but without the R2 primary. */
+    def templateWithoutR2Primary: Iterable[SamRecord] = {
+      val builder = queryNameBuilder
+      builder.addPair("q1", start1=r1.start, strand1=r1.strand, cigar1=r1.cigar, start2=absentR2.start, strand2=absentR2.strand)
+      addSupplementaries(builder)
+      builder.filter(rec => rec.firstOfPair || rec.supplementary)
+    }
+
+    it should s"trim supplementaries by their own read's primer length when the R2 primary is absent and $description" in {
+      trim(templateWithoutR2Primary, unequalPrimers) should contain theSameElementsInOrderAs {
+        Seq(r1.expected) ++ r1.supplementaries ++ absentR2.supplementaries
+      }
+    }
+
+    it should s"trim only the R1 records with --first-of-pair when the R2 primary is absent and $description" in {
+      val primers = if (r1.strand == Minus) unequalRightPrimers else {
+        Seq(Amplicon("chr1", 100, 109, -1, -1), Amplicon("chr1", 1000, 1039, -1, -1))
+      }
+      trim(templateWithoutR2Primary, primers, firstOfPair=true) should contain theSameElementsInOrderAs {
+        Seq(r1.expected) ++ r1.supplementaries ++ Seq(Some("50M"), Some("50M"))
+      }
+    }
+  }
+
+  Seq(
+    ("a forward fragment keeps its alignment",  forward),
+    ("a forward fragment loses its alignment",  forwardLost),
+    ("a reverse fragment keeps its alignment",  reverse),
+    ("a reverse fragment loses its alignment",  reverseLost),
+  ).foreach { case (description, frag) =>
+    it should s"trim a fragment's supplementaries by the fragment's primer length when $description" in {
+      val builder = queryNameBuilder
+      builder.addFrag("q1", start=frag.start, strand=frag.strand, cigar=frag.cigar)
+      builder.addFrag("q1", start=2000, strand=Plus).foreach(_.supplementary = true)
+      builder.addFrag("q1", start=4000, strand=Minus).foreach(_.supplementary = true)
+
+      trim(builder, unequalPrimers) should contain theSameElementsInOrderAs (Seq(frag.expected) ++ frag.supplementaries)
+    }
+  }
 }
