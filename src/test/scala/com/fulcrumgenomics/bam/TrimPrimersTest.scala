@@ -223,6 +223,33 @@ class TrimPrimersTest extends UnitSpec {
     }
   }
 
+  for (strand <- Seq(Plus, Minus); hardClip <- Seq(false, true); withRef <- Seq(false, true)) {
+    it should s"remove the NM, UQ, and MD tags of a read that it unmaps with strand=$strand, hardClip=$hardClip, and withRef=$withRef" in {
+      val refBuilder = new ReferenceSetBuilder
+      refBuilder.add("chr1").add("A", 1000)
+      val ref = if (withRef) Some(refBuilder.toTempFile()) else None
+
+      // The read on the given strand has only 15 aligned bases, all within its 20bp primer
+      val (cigar1, start2, cigar2) = strand match {
+        case Plus  => ("15M35S", CoordMath.getStart(219, readLength), "50M")
+        case Minus => ("50M", CoordMath.getStart(219, 15), "35S15M")
+      }
+      val builder = new SamBuilder(readLength=readLength, sort=Some(SamOrder.Coordinate))
+      builder.addPair("q1", start1=100, cigar1=cigar1, start2=start2, cigar2=cigar2, attrs=Map("NM" -> 7, "UQ" -> 7, "MD" -> "50"))
+      val newBam = makeTempFile("trimmed.", ".bam")
+      new TrimPrimers(input=builder.toTempFile(), output=newBam, primers=primers, hardClip=hardClip, ref=ref).execute()
+
+      val reads = readBamRecs(newBam)
+      reads should have size 2
+      val (unmapped, mapped) = reads.partition(_.unmapped)
+      unmapped.map(_.firstOfPair) should contain theSameElementsInOrderAs Seq(strand == Plus)
+      Seq("NM", "UQ", "MD").foreach { tag =>
+        unmapped.foreach(_.contains(tag) shouldBe false)
+        mapped.foreach(_.contains(tag) shouldBe withRef) // re-calculated only when there is a reference
+      }
+    }
+  }
+
   it should "fail if no primers are given in the primer file" in {
     val primerFile = makeTempFile("primers.", ".txt")
     val bam = new SamBuilder().toTempFile()
