@@ -52,6 +52,9 @@ object AmpliconDetector {
   * coordinates of the amplicons compared to the 5' end (sequencing order) of the read.  The genomic coordinates are
   * adjusted based on clipped (hard or soft) bases if `unclippedCoordinates` is true.
   *
+  * A read never matches a primer that is missing from an amplicon (i.e. whose coordinates are -1), and a read pair never
+  * matches an amplicon that is missing either primer.
+  *
   * @param detector the overlap detector across all amplicons
   * @param slop match to primer locations +/- this many bases
   * @param unclippedCoordinates true to adjust the genomic coordinates of the 5' end based on clipping (hard or soft)
@@ -84,8 +87,8 @@ class AmpliconDetector(val detector: OverlapDetector[Amplicon],
   private[util] def findPrimer(refName: String, start: Int, end: Int, positiveStrand: Boolean): Option[Amplicon] = {
     val interval = new Interval(refName, start, end)
     val hits: Iterator[(Amplicon, Int)] = {
-      if (positiveStrand) detector.getOverlaps(interval).map(amp => (amp, abs(amp.leftStart - start)))
-      else detector.getOverlaps(interval).map(amp => (amp, abs(amp.rightEnd - end)))
+      if (positiveStrand) detector.getOverlaps(interval).filter(_.hasLeftPrimer).map(amp => (amp, abs(amp.leftStart - start)))
+      else detector.getOverlaps(interval).filter(_.hasRightPrimer).map(amp => (amp, abs(amp.rightEnd - end)))
     }
     hits.minByOption(_._2).find(_._2 <= slop).map(_._1)
   }
@@ -146,6 +149,7 @@ class AmpliconDetector(val detector: OverlapDetector[Amplicon],
     val (start, end)  = (coordinates.start(left), coordinates.end(right))
     val insert        = new Interval(left.refName, start, end)
     detector.getOverlaps(insert)
+      .filter(amp => amp.hasLeftPrimer && amp.hasRightPrimer)
       .map(amp => (amp, abs(amp.leftStart - start), abs(amp.rightEnd - end)))
       .filter(hit => hit._2 <= slop && hit._3 <= slop)
       .minByOption(hit => (hit._2 + hit._3))

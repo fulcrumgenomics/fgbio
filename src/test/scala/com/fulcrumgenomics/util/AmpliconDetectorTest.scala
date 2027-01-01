@@ -118,6 +118,60 @@ class AmpliconDetectorTest extends UnitSpec with OptionValues {
     detector.findPrimer(refName="chr1", start=180, end=206, positiveStrand=false).value shouldBe amplicons.last
   }
 
+  // The coordinates of a missing primer are -1, which is within the slop of a read near the start of a contig, or of any
+  // read if the slop is large
+  Seq(
+    ("left primer for a read near the start of a contig",  Amplicon("chr1", -1, -1, 1, 30),    5,   3,   10, SamBuilder.Plus),
+    ("right primer for a read near the start of a contig", Amplicon("chr1", 1, 20, -1, -1),    5,   1,   4,  SamBuilder.Minus),
+    ("left primer with a large slop",                      Amplicon("chr1", -1, -1, 480, 509), 600, 485, 50, SamBuilder.Plus),
+    ("right primer with a large slop",                     Amplicon("chr1", 480, 509, -1, -1), 600, 440, 50, SamBuilder.Minus),
+  ).foreach { case (description, amplicon, slop, start, readLength, strand) =>
+    val detector = AmpliconDetector(amplicons=Seq(amplicon), slop=slop, unclippedCoordinates=true)
+
+    "AmpliconDetector.findPrimer" should s"not match a missing $description" in {
+      val rec = new SamBuilder(readLength=readLength).addFrag(start=start, strand=strand).value
+      detector.findPrimer(rec=rec) shouldBe None
+    }
+
+    "AmpliconDetector.findMatePrimer" should s"not match a missing $description" in {
+      val Seq(r1, _) = new SamBuilder(readLength=readLength).addPair(start1=5000, start2=start, strand2=strand)
+      detector.findMatePrimer(rec=r1) shouldBe None
+    }
+  }
+
+  Seq(
+    ("left",  Amplicon("chr1", -1, -1, 1, 30), Amplicon("chr1", 8, 27, -1, -1), 3, 52, true),
+    ("right", Amplicon("chr1", 1, 30, -1, -1), Amplicon("chr1", -1, -1, 2, 8),  1, 3,  false),
+  ).foreach { case (side, closer, expected, start, end, positiveStrand) =>
+    "AmpliconDetector.findPrimer" should s"match a primer even when the missing $side primer of another amplicon is closer" in {
+      val detector = AmpliconDetector(amplicons=Seq(closer, expected), slop=5, unclippedCoordinates=true)
+      detector.findPrimer(refName="chr1", start=start, end=end, positiveStrand=positiveStrand).value shouldBe expected
+    }
+  }
+
+  Seq(
+    ("left",  Amplicon("chr1", -1, -1, 11, 30), Amplicon("chr1", 1, 20, 14, 33)),
+    ("right", Amplicon("chr1", 1, 20, -1, -1),  Amplicon("chr1", 1, 20, 51, 70)),
+  ).foreach { case (side, closer, expected) =>
+    "AmpliconDetector.find" should s"match an amplicon even when another amplicon missing its $side primer is closer" in {
+      val detector    = AmpliconDetector(amplicons=Seq(closer, expected), slop=600, unclippedCoordinates=true)
+      val Seq(r1, r2) = new SamBuilder(readLength=30).addPair(start1=1, start2=1)
+      detector.find(r1=r1, r2=r2).value shouldBe expected
+    }
+  }
+
+  Seq(
+    ("left primer for a pair near the start of a contig", Amplicon("chr1", -1, -1, 1, 30),    5),
+    ("left primer with a large slop",                     Amplicon("chr1", -1, -1, 1, 30),    600),
+    ("right primer with a large slop",                    Amplicon("chr1", 1, 20, -1, -1),    600),
+  ).foreach { case (description, amplicon, slop) =>
+    "AmpliconDetector.find" should s"not match a missing $description" in {
+      val detector    = AmpliconDetector(amplicons=Seq(amplicon), slop=slop, unclippedCoordinates=true)
+      val Seq(r1, r2) = new SamBuilder(readLength=30).addPair(start1=1, start2=1)
+      detector.find(r1=r1, r2=r2) shouldBe None
+    }
+  }
+
   "AmpliconDetector.findPrimer(rec: SamRecord)" should "find matches using the aligned/clipped coordinates" in {
     val amplicon = Amplicon("chr1", 100, 120, 180, 200)
     val detector = AmpliconDetector(amplicons=Seq(amplicon), slop=5, unclippedCoordinates=false)

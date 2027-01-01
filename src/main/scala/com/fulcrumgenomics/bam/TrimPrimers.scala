@@ -127,7 +127,7 @@ class TrimPrimers
     // right primer.  Otherwise, coordinates must be > 0.
     detector.detector.getAll.iterator().foreach { amplicon =>
       if (firstOfPair) {
-        require(amplicon.leftStart == -1 || amplicon.rightStart == -1,
+        require(!amplicon.hasLeftPrimer || !amplicon.hasRightPrimer,
           f"Either the left or right amplicon coordinates must be -1 when using --first-of-pair. Found ${amplicon.mkString("\t")}"
         )
       }

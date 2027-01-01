@@ -214,14 +214,14 @@ class TrimPrimersTest extends UnitSpec {
 
     // amplicon 1 - R1 should be trimmed (matches left primer)
     builder.addPair("q1", start1=100, start2=CoordMath.getStart(219, readLength), strand1=Plus, strand2=Minus)
-    // amplicon 1 - R1 should be trimmed the maximum, since it matches the right primer (0-length)
+    // amplicon 1 - R1 should be trimmed the maximum, since it matches no primer (the right primer is missing)
     builder.addPair("q2", start2=100, start1=CoordMath.getStart(200, readLength), strand1=Minus, strand2=Plus)
     // amplicon 1 - R1 should be trimmed (matches left primer), since R2's coordinate is not considered
     builder.addPair("q3", start1=100, start2=500, strand1=Plus, strand2=Minus)
 
     // amplicon 2 - R1 should be trimmed (matches right primer)
     builder.addPair("q4", start1=CoordMath.getStart(619, readLength), start2=500, strand1=Minus, strand2=Plus)
-    // amplicon 2 - R1 should be trimmed the maximum, since it matches the left primer (0-length)
+    // amplicon 2 - R1 should be trimmed the maximum, since it matches no primer (the left primer is missing)
     builder.addPair("q5", start2=CoordMath.getStart(619, readLength), start1=500, strand1=Plus, strand2=Minus)
     // amplicon 2 - R1 should be trimmed (matches right primer), since R2's coordinate is not considered
     builder.addPair("q6", start1=CoordMath.getStart(619, readLength), start2=400, strand1=Minus, strand2=Plus)
@@ -260,6 +260,24 @@ class TrimPrimersTest extends UnitSpec {
     validate(rec=reads(11), name="q6", firstOfPair=false)
   }
 
+  // The coordinates of a missing primer are -1, which is within the slop of a read near the start of a contig, or of any
+  // read if the slop is large.  Such a read has no primer, so is trimmed by the maximum primer length (30bp).
+  Seq(
+    ("left primer near the start of a contig", Amplicon("chr1", -1, -1, 1, 30),    5,   3,   Plus,  "30S20M"),
+    ("right primer with a large slop",         Amplicon("chr1", 480, 509, -1, -1), 600, 440, Minus, "20M30S"),
+  ).foreach { case (description, amplicon, slop, start, strand, expected) =>
+    it should s"trim a read by the maximum primer length, and not match it to a missing $description" in {
+      val primers = makeTempFile("primers.", ".txt")
+      Metric.write(path=primers, Seq(amplicon))
+      val builder = new SamBuilder(readLength=readLength, sort=Some(SamOrder.Queryname))
+      builder.addFrag("q1", start=start, strand=strand)
+      val newBam = makeTempFile("trimmed.", ".bam")
+      new TrimPrimers(input=builder.toTempFile(), output=newBam, primers=primers, slop=slop, firstOfPair=true).execute()
+
+      readBamRecs(newBam).map(_.cigar.toString) should contain theSameElementsInOrderAs Seq(expected)
+    }
+  }
+
   it should "trim fragment reads" in {
     val amplicons: Seq[Amplicon] = Seq(
       Amplicon("chr1", 100, 119, -1, -1),
@@ -276,14 +294,14 @@ class TrimPrimersTest extends UnitSpec {
 
     // amplicon 1 - should be trimmed (matches left primer)
     builder.addFrag("q1", start=100, strand=Plus)
-    // amplicon 1 - should be trimmed the maximum, since it matches the right primer (0-length)
+    // amplicon 1 - should be trimmed the maximum, since it matches no primer (the right primer is missing)
     builder.addFrag("q2", start=CoordMath.getStart(200, readLength), strand=Minus)
     // amplicon 1 - should be trimmed (matches left primer)
     builder.addFrag("q3", start=100, strand=Plus)
 
     // amplicon 2 - should be trimmed (matches right primer)
     builder.addFrag("q4", start=CoordMath.getStart(619, readLength), strand=Minus)
-    // amplicon 2 - should be trimmed the maximum, since it matches the left primer (0-length)
+    // amplicon 2 - should be trimmed the maximum, since it matches no primer (the left primer is missing)
     builder.addFrag("q5", start=500, strand=Plus)
     // amplicon 2 - should be trimmed (matches right primer)
     builder.addFrag("q6", start=CoordMath.getStart(619, readLength), strand=Minus)
