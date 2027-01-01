@@ -26,7 +26,7 @@
 package com.fulcrumgenomics.util
 
 import com.fulcrumgenomics.bam.api.{SamRecord, SamWriter}
-import com.fulcrumgenomics.testing.SamBuilder.Minus
+import com.fulcrumgenomics.testing.SamBuilder.{Minus, Plus}
 import com.fulcrumgenomics.testing.{DovetailPairs, SamBuilder, UnitSpec}
 import htsjdk.samtools.SamPairUtil
 import org.scalatest.OptionValues
@@ -228,6 +228,101 @@ class AssignPrimersTest extends UnitSpec with OptionValues {
         output.contains("MC") shouldBe false
         output.insertSize shouldBe 0
         checkMatch(rec=output, amplicon=amplicon, mateAmplicon=amplicon)
+      }
+    }
+  }
+
+  Seq(false, true).foreach { annotateAll =>
+    it should s"not assign a missing primer with annotateAll=$annotateAll" in {
+      val amplicon      = Amplicon("chr1", -1, -1, 180, 200)
+      val ampliconsPath = makeTempFile("amplicons.", ".txt")
+      val outputBam     = makeTempFile("output.", ".bam")
+      val metricsPath   = makeTempFile("metrics.", ".txt")
+      Metric.write(ampliconsPath, Seq(Amplicon("chr1", -1, -1, 1, 30), amplicon))
+
+      // The start of R1 is within the slop of -1, the coordinate of the missing left primers, while R2 matches a primer
+      val builder = new SamBuilder()
+      builder.addPair(start1=3, start2=101)
+      new AssignPrimers(input=builder.toTempFile(), primers=ampliconsPath, output=outputBam, metrics=metricsPath, annotateAll=annotateAll).execute()
+
+      val recs = readBamRecs(outputBam)
+      recs should have size 2
+      checkMatch(rec=recs.find(_.firstOfPair).value, amplicon=None, mateAmplicon=Some(amplicon))
+      checkMatch(rec=recs.find(_.secondOfPair).value, amplicon=Some(amplicon), mateAmplicon=None)
+      Metric.read[AssignPrimersMetric](metricsPath) shouldBe Seq(
+        AssignPrimersMetric(identifier="chr1:-1-30"),
+        AssignPrimersMetric(identifier="chr1:-1-200",  right=1, r2s=1),
+        AssignPrimersMetric(identifier="AllAmplicons", right=1, r2s=1),
+      ).map(_.finalize(total=2))
+    }
+  }
+
+  {
+    // The expected tags are given literally, since a missing primer means they don't follow from the strand of the read
+    val leftOnly   = Amplicon("chr1", 100, 120, -1, -1)
+    val rightOnly  = Amplicon("chr1", -1, -1, 180, 200)
+    val both       = Amplicon("chr1", 100, 120, 180, 200)
+    val leftRead   = Map("rp" -> "chr1:100-120", "ra" -> "chr1:100--1")
+    val leftMate   = Map("mp" -> "chr1:100-120", "ma" -> "chr1:100--1")
+    val rightRead  = Map("rp" -> "chr1:180-200", "ra" -> "chr1:-1-200")
+    val rightMate  = Map("mp" -> "chr1:180-200", "ma" -> "chr1:-1-200")
+
+    // Each row has the start and strand of the R1 primary, R1 supplementary, and R2 primary (100bp each), then their tags
+    Seq(
+      ("a left-only amplicon to a reverse supplementary when the primary matches",
+        leftOnly,  (100, Plus),   (5000, Minus), (300, Minus),
+        leftRead, leftRead, leftMate, AssignPrimersMetric("", left=1, r1s=1)),
+      ("a right-only amplicon to a forward supplementary when the primary matches",
+        rightOnly, (101, Minus),  (5000, Plus),  (20, Plus),
+        rightRead, rightRead, rightMate, AssignPrimersMetric("", right=1, r1s=1)),
+      ("a left-only amplicon to a reverse primary when the supplementary matches",
+        leftOnly,  (5000, Minus), (100, Plus),   (4800, Plus),
+        leftRead, leftRead, leftMate, AssignPrimersMetric("", left=1, r1s=1)),
+      ("a right-only amplicon to a forward primary when the supplementary matches",
+        rightOnly, (5000, Plus),  (101, Minus),  (5200, Minus),
+        rightRead, rightRead, rightMate, AssignPrimersMetric("", right=1, r1s=1)),
+      ("a left-only amplicon to both ends of an FR pair without calling it a primer pair",
+        leftOnly,  (151, Minus),  (100, Plus),   (100, Plus),
+        leftRead ++ leftMate, leftRead ++ leftMate, leftRead ++ leftMate, AssignPrimersMetric("", left=2, r1s=1, r2s=1)),
+      ("a right-only amplicon to both ends of an FR pair without calling it a primer pair",
+        rightOnly, (50, Plus),    (101, Minus),  (101, Minus),
+        rightRead ++ rightMate, rightRead ++ rightMate, rightRead ++ rightMate, AssignPrimersMetric("", right=2, r1s=1, r2s=1)),
+      ("a two-primer amplicon when split alignments of a read match both of its primers",
+        both,      (100, Plus),   (101, Minus),  (101, Minus),
+        Map("rp" -> "chr1:100-120", "ra" -> "chr1:100-200", "mp" -> "chr1:180-200", "ma" -> "="),
+        Map("rp" -> "chr1:180-200", "ra" -> "chr1:100-200", "mp" -> "chr1:180-200", "ma" -> "chr1:100-200"),
+        Map("rp" -> "chr1:180-200", "ra" -> "chr1:100-200", "mp" -> "chr1:100-120", "ma" -> "="),
+        AssignPrimersMetric("", left=1, right=1, r1s=1, r2s=1, pairs=1)),
+    ).foreach { case (description, amplicon, (start1, strand1), (startSupp, strandSupp), (start2, strand2), tags1, tagsSupp, tags2, metric) =>
+      it should s"with --annotate-all assign $description" in {
+        val builder     = new SamBuilder()
+        val Seq(r1, r2) = builder.addPair(start1=start1, strand1=strand1, start2=start2, strand2=strand2)
+        builder.addFrag(name=r1.name, start=startSupp, strand=strandSupp).foreach { supplementary =>
+          supplementary.paired        = true
+          supplementary.firstOfPair   = true
+          supplementary.supplementary = true
+          SamPairUtil.setMateInformationOnSupplementalAlignment(supplementary.asSam, r2.asSam, true)
+        }
+
+        builder.addFrag(start=20000) // no match, for a total of four reads so that the fractions in the metrics are exact
+
+        val ampliconsPath = makeTempFile("amplicons.", ".txt")
+        val outputBam     = makeTempFile("output.", ".bam")
+        val metricsPath   = makeTempFile("metrics.", ".txt")
+        Metric.write(ampliconsPath, Seq(amplicon))
+        new AssignPrimers(input=builder.toTempFile(), primers=ampliconsPath, output=outputBam, metrics=metricsPath, annotateAll=true).execute()
+
+        val recs = readBamRecs(outputBam)
+        recs should have size 4
+        def tags(rec: SamRecord): Map[String, String] = AssignPrimers.tags.flatMap(tag => rec.get[String](tag).map(tag -> _)).toMap
+        val (paired, unpaired) = recs.partition(_.paired)
+        tags(paired.find(rec => rec.firstOfPair && !rec.supplementary).value) shouldBe tags1
+        tags(paired.find(rec => rec.firstOfPair && rec.supplementary).value) shouldBe tagsSupp
+        tags(paired.find(_.secondOfPair).value) shouldBe tags2
+        unpaired.map(tags) shouldBe Seq(Map.empty)
+        Metric.read[AssignPrimersMetric](metricsPath) shouldBe Seq(amplicon.identifier, "AllAmplicons").map { identifier =>
+          metric.copy(identifier=identifier).finalize(total=4)
+        }
       }
     }
   }

@@ -40,6 +40,18 @@ class AmpliconTest extends UnitSpec {
     amplicon.identifier shouldBe "id"
   }
 
+  it should "have a length of zero for a missing primer" in {
+    val leftOnly = Amplicon("chr1", 1, 2, -1, -1)
+    leftOnly.leftPrimerLength    shouldBe 2
+    leftOnly.rightPrimerLength   shouldBe 0
+    leftOnly.longestPrimerLength shouldBe 2
+
+    val rightOnly = Amplicon("chr1", -1, -1, 4, 8)
+    rightOnly.leftPrimerLength    shouldBe 0
+    rightOnly.rightPrimerLength   shouldBe 5
+    rightOnly.longestPrimerLength shouldBe 5
+  }
+
   it should "round trip to disk amplicons with ids" in {
     val amplicons = Range.inclusive(start=1, end=100).map { i =>
       Amplicon(f"chr${1 + (i%10)}", 1, 2+i, 4+i, 8+i, id=Some(f"id-$i"))

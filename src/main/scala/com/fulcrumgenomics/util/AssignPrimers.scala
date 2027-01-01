@@ -29,6 +29,9 @@ import htsjdk.samtools.SAMFileHeader.{GroupOrder, SortOrder}
     |read will use its aligned start position to match against the amplicon's left-most coordinate, while a negative
     |strand read will use its aligned end position to match against the amplicon's right-most coordinate.
     |
+    |A primer that is missing from an amplicon is given by -1 for both its start and end, and reads are never assigned
+    |to it.
+    |
     |For paired end reads, the assignment for mate will also be stored in the current read, using the same procedure as
     |above but using the mate's coordinates.  This requires the input BAM have the mate-cigar ("MC") SAM tag.  Read
     |pairs must have both ends mapped in forward/reverse configuration to have an assignment.  Furthermore, the amplicon
@@ -223,6 +226,22 @@ class AmpliconLabeller(val amplicons: Iterator[Amplicon] = Iterator.empty,
     amplicon -> new AssignPrimersMetric(identifier=amplicon.identifier)
   }.toMap
 
+  /** True if a read assigned to the amplicon is assigned to its left primer, false if to its right primer.
+    *
+    * This follows the strand of the read, unless the amplicon is missing a primer: the read can then only be assigned to
+    * the other one, even if on the opposite strand, as when the primer was matched by another alignment of the same read.
+    */
+  private def matchesLeftPrimer(amplicon: Amplicon, positiveStrand: Boolean): Boolean = {
+    if (!amplicon.hasRightPrimer) true
+    else if (!amplicon.hasLeftPrimer) false
+    else positiveStrand
+  }
+
+  /** The location of the primer in the amplicon to which a read on the given strand is assigned. */
+  private def primerLocation(amplicon: Amplicon, positiveStrand: Boolean): String = {
+    if (matchesLeftPrimer(amplicon, positiveStrand)) amplicon.leftPrimerLocation else amplicon.rightPrimerLocation
+  }
+
   /** Labels (adds SAM tags) to a record based on the assigned amplicon(s) for itself and potentially its mate.
     *
     * @param rec the record to label
@@ -240,25 +259,25 @@ class AmpliconLabeller(val amplicons: Iterator[Amplicon] = Iterator.empty,
       // update metrics
       if (rec.primary && !rec.supplementary) {
         metrics.get(amp).foreach { metric =>
-          if (rec.positiveStrand) metric.left += 1 else metric.right += 1
+          if (matchesLeftPrimer(amp, rec.positiveStrand)) metric.left += 1 else metric.right += 1
           if (rec.unpaired || rec.firstOfPair) metric.r1s += 1 else metric.r2s += 1
         }
       }
       // assign ap/ip
-      rec(primerCoordinatesTag)  = if (rec.positiveStrand) amp.leftPrimerLocation else amp.rightPrimerLocation
+      rec(primerCoordinatesTag)  = primerLocation(amp, rec.positiveStrand)
       rec(ampliconIdentifierTag) = amp.identifier
     }
 
     // Find the primer for its mate
     mateAmplicon.foreach { amp =>
       require(rec.paired)
-      val isPrimerPair = isFrPair.getOrElse(rec.isFrPair) && recAmplicon.contains(amp)
+      val isPrimerPair = amp.hasLeftPrimer && amp.hasRightPrimer && isFrPair.getOrElse(rec.isFrPair) && recAmplicon.contains(amp)
       // update metrics
       metrics.get(amp).foreach { metric =>
         if (isPrimerPair && rec.firstOfPair) metric.pairs += 1
       }
       // assign am/im
-      rec(matePrimerCoordinatesTag)   = if (rec.matePositiveStrand) amp.leftPrimerLocation else amp.rightPrimerLocation
+      rec(matePrimerCoordinatesTag)   = primerLocation(amp, rec.matePositiveStrand)
       rec(mateAmpliconIdentifierTag) = if (isPrimerPair) "=" else amp.identifier
     }
   }

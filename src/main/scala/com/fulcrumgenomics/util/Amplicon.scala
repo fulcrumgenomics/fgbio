@@ -48,6 +48,9 @@ object Amplicon {
 // (originally required by [[TrimPrimers]]).  The are made private so that code that uses [[Amplicon]] uses the
 // camel case instead (leftStart/leftEnd/rightStart/rightEnd).
 /** A Locatable Amplicon class.
+  *
+  * Coordinates of -1 for both the start and end of a primer mark it as missing, and reads are never assigned to it.
+  *
   * @param chrom the chromosome for the amplicon
   * @param left_start the 1-based start position of the left-most primer
   * @param left_end the 1-based end position inclusive of the left-most primer
@@ -64,21 +67,27 @@ case class Amplicon
 ) extends GenomicSpan with Metric {
   require((leftStart == -1) == (leftEnd == -1))
   require((rightStart == -1) == (rightEnd == -1))
-  require(leftStart != -1 || rightStart != -1)
-  require(leftStart == -1 || leftStart <= leftEnd, f"leftStart is > leftEnd: $this")
-  require(rightStart == -1 || rightStart <= rightEnd, f"rightStart is > rightEnd: $this")
-  require(leftStart == -1 || rightStart == -1 || leftStart <= rightStart, f"leftStart is > rightStart: $this")
+  require(hasLeftPrimer || hasRightPrimer)
+  require(!hasLeftPrimer || leftStart <= leftEnd, f"leftStart is > leftEnd: $this")
+  require(!hasRightPrimer || rightStart <= rightEnd, f"rightStart is > rightEnd: $this")
+  require(!hasLeftPrimer || !hasRightPrimer || leftStart <= rightStart, f"leftStart is > rightStart: $this")
 
   @inline final def leftStart: Int  = left_start
   @inline final def leftEnd: Int    = left_end
   @inline final def rightStart: Int = right_start
   @inline final def rightEnd: Int   = right_end
   @inline final def contig: String  = chrom
-  @inline final def start: Int      = if (leftStart == -1) rightStart else leftStart
-  @inline final def end: Int        = if (rightEnd == -1) leftEnd else rightEnd
+  @inline final def start: Int      = if (hasLeftPrimer) leftStart else rightStart
+  @inline final def end: Int        = if (hasRightPrimer) rightEnd else leftEnd
 
-  def leftPrimerLength: Int       = CoordMath.getLength(leftStart, leftEnd)
-  def rightPrimerLength: Int      = CoordMath.getLength(rightStart, rightEnd)
+  /** True if the amplicon has a left-most primer, false if it is missing (i.e. its coordinates are -1). */
+  def hasLeftPrimer: Boolean      = leftStart != -1
+  /** True if the amplicon has a right-most primer, false if it is missing (i.e. its coordinates are -1). */
+  def hasRightPrimer: Boolean     = rightStart != -1
+  /** The length of the left-most primer, or zero if it is missing. */
+  def leftPrimerLength: Int       = if (!hasLeftPrimer) 0 else CoordMath.getLength(leftStart, leftEnd)
+  /** The length of the right-most primer, or zero if it is missing. */
+  def rightPrimerLength: Int      = if (!hasRightPrimer) 0 else CoordMath.getLength(rightStart, rightEnd)
   def longestPrimerLength: Int    = Math.max(leftPrimerLength, rightPrimerLength)
   def leftPrimerLocation: String  = f"$chrom:$leftStart-$leftEnd"
   def rightPrimerLocation: String = f"$chrom:$rightStart-$rightEnd"
