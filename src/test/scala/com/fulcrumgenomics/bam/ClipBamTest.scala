@@ -474,6 +474,67 @@ class ClipBamTest extends UnitSpec with ErrorLogLevel with OptionValues {
     }
   }
 
+  Seq((Soft, "5S45M"), (SoftWithMask, "5S45M"), (Hard, "5H45M")).foreach { case (mode, secondaryCigar) =>
+    it should s"clip a pair that has a secondary alignment without bases when the clipping mode is $mode" in {
+      val builder = new SamBuilder(readLength=50, sort=Some(Queryname))
+      builder.addPair("q1", start1=100, start2=300, bases1="A"*50, bases2="A"*50)
+      builder.addFrag("q1", start=1000, cigar="5S45M", bases=SamRecord.MissingBases, quals=SamRecord.MissingQuals,
+        attrs=Map("NM" -> 1, "MD" -> "10C34", "UQ" -> 30, "az" -> "12345")).foreach { rec =>
+        rec.paired      = true
+        rec.firstOfPair = true
+        rec.secondary   = true
+      }
+
+      val out = makeTempFile("out.", ".bam")
+      new ClipBam(
+        input=builder.toTempFile(), output=out, ref=ref, clippingMode=mode, autoClipAttributes=true,
+        upgradeClipping=true, readOneFivePrime=10
+      ).execute()
+
+      val recs = SamSource(out).toSeq
+      recs should have size 3
+
+      val secondary = recs.find(_.secondary).value
+      secondary.cigar.toString     shouldBe secondaryCigar
+      secondary.basesString        shouldBe SamRecord.MissingBases
+      secondary.qualsString        shouldBe SamRecord.MissingQuals
+      secondary[Int]("NM")         shouldBe 1
+      secondary[String]("MD")      shouldBe "10C34"
+      secondary.get[Int]("UQ")     shouldBe None
+      secondary[String]("az")      shouldBe "12345"
+
+      val r1 = recs.find(r => !r.secondary && r.firstOfPair).value
+      r1.cigar.toString shouldBe (if (mode == Hard) "10H40M" else "10S40M")
+      recs.filterNot(_.secondary).foreach { rec =>
+        rec[Int]("NM")    shouldBe 0
+        rec[String]("MD") shouldBe rec.cigar.lengthOnTarget.toString
+        rec[Int]("UQ")    shouldBe 0
+      }
+    }
+  }
+
+  it should "clip a primary pair without bases the same as one with bases" in {
+    val builder = new SamBuilder(readLength=50, sort=Some(Queryname))
+    val missing = SamRecord.MissingBases
+    val attrs   = Map[String, Any]("NM" -> 0, "MD" -> "50", "UQ" -> 0)
+    builder.addPair("bases", start1=100, start2=120, bases1="A"*50, bases2="A"*50, attrs=attrs)
+    builder.addPair("none",  start1=100, start2=120, bases1=missing, bases2=missing, quals1=SamRecord.MissingQuals, quals2=SamRecord.MissingQuals, attrs=attrs)
+
+    val out = makeTempFile("out.", ".bam")
+    new ClipBam(input=builder.toTempFile(), output=out, ref=ref, clipOverlappingReads=true).execute()
+
+    val recs = SamSource(out).toSeq.groupBy(_.name)
+    def alignments(name: String): Seq[(Boolean, Int, String)] = recs(name).map(r => (r.firstOfPair, r.start, r.cigar.toString))
+    alignments("none") should contain theSameElementsInOrderAs alignments("bases")
+    alignments("none") should contain theSameElementsInOrderAs Seq((true, 100, "35M15H"), (false, 135, "15H35M"))
+
+    recs("none").foreach { rec =>
+      rec.basesString shouldBe SamRecord.MissingBases
+      rec.qualsString shouldBe SamRecord.MissingQuals
+      Bams.AlignmentTags.foreach { tag => rec.contains(tag) shouldBe false } // removed since the read was clipped
+    }
+  }
+
   private def clipBases(rec: SamRecord, left: Int, right: Int): String = rec.basesString.slice(left, rec.length-right)
   private def clipQuals(rec: SamRecord, left: Int, right: Int): String = rec.qualsString.slice(left, rec.length-right)
   private def maskBases(rec: SamRecord, left: Int, right: Int): String = "N"*left + clipBases(rec, left, right) + "N"*right

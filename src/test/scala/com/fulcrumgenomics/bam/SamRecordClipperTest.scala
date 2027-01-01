@@ -30,7 +30,7 @@ import com.fulcrumgenomics.bam.api.SamRecord
 import com.fulcrumgenomics.testing.SamBuilder.{Minus, Plus, Strand}
 import com.fulcrumgenomics.testing.{DovetailPairs, SamBuilder, UnitSpec}
 import com.fulcrumgenomics.util.NumericTypes.PhredScore
-import org.scalatest.OptionValues
+import org.scalatest.{Assertion, OptionValues}
 
 class SamRecordClipperTest extends UnitSpec with OptionValues {
   /** Returns a fragment SAM record with the start / cigar / strand requested. */
@@ -623,6 +623,110 @@ class SamRecordClipperTest extends UnitSpec with OptionValues {
     clipper(Soft).upgradeAllClipping(mapped) shouldBe (0, 0)
     clipper(SoftWithMask).upgradeAllClipping(mapped) shouldBe (0, 0)
     clipper(Hard).upgradeAllClipping(unmapped) shouldBe (0, 0)
+  }
+
+  // Reads that already have 5bp of soft-clipping at the end being clipped, and then have either 10bp more clipped, or only
+  // the existing clipping upgraded to the clipping mode.
+  for (mode <- ClippingMode.values; fromStart <- Seq(true, false); upgradeOnly <- Seq(true, false)) {
+    val (method, end) = if (fromStart) ("clipStartOfRead", "start") else ("clipEndOfRead", "end")
+    val action        = if (upgradeOnly) s"apply $mode clipping to existing clipping" else s"add $mode clipping"
+    val clipLength    = if (upgradeOnly) 5 else 15
+    val numAligned    = 50 - clipLength
+    val op            = if (mode == Hard) "H" else "S"
+    val cigar         = if (fromStart) "5S45M" else "45M5S"
+    val expectedCigar = if (fromStart) s"$clipLength${op}${numAligned}M" else s"${numAligned}M$clipLength$op"
+
+    /** Clips the record and checks the results that do not depend on the bases and qualities. */
+    def clipAndCheck(rec: SamRecord): Assertion = {
+      val clip = clipper(mode, autoClip=true)
+      val numClipped = if (fromStart) clip.clipStartOfRead(rec, clipLength) else clip.clipEndOfRead(rec, clipLength)
+      numClipped         shouldBe clipLength - 5
+      rec.start          shouldBe (if (fromStart) 10 + numClipped else 10)
+      rec.cigar.toString shouldBe expectedCigar
+    }
+
+    s"SamRecordClipper.$method" should s"$action at the $end of a read without bases" in {
+      // Without bases no tag can be identified as per-base, so none are clipped even if their length equals the clipping
+      val rec = r(10, cigar, attrs=Map("az" -> "1" * clipLength, "ay" -> Array.range(0, clipLength)))
+      rec.bases = SamRecord.MissingBases
+      rec.quals = SamRecord.MissingQuals
+
+      clipAndCheck(rec)
+      rec.basesString             shouldBe SamRecord.MissingBases
+      rec.qualsString             shouldBe SamRecord.MissingQuals
+      rec[String]("az")           shouldBe "1" * clipLength
+      rec[Array[Int]]("ay").toSeq shouldBe Seq.range(0, clipLength)
+    }
+
+    it should s"$action at the $end of a read with bases but without qualities" in {
+      val rec = r(10, cigar, attrs=Map("az" -> "1" * 50))
+      rec.bases = "A" * 50
+      rec.quals = SamRecord.MissingQuals
+
+      clipAndCheck(rec)
+      val (masked, unmasked) = ("N" * clipLength, "A" * numAligned)
+      rec.basesString shouldBe {
+        mode match {
+          case Soft         => "A" * 50
+          case SoftWithMask => if (fromStart) masked + unmasked else unmasked + masked
+          case Hard         => unmasked
+        }
+      }
+      rec.qualsString   shouldBe SamRecord.MissingQuals
+      rec[String]("az") shouldBe "1" * rec.length
+    }
+  }
+
+  /** Checks that `clip` clips at least one read of a pair, and gives the same alignments in every clipping mode when the
+    * bases and qualities of R1, R2, or both are missing. */
+  private def checkPairWithoutBases(start1: Int, cigar1: String, start2: Int, cigar2: String, missing1: Boolean, missing2: Boolean)
+                                   (clip: (SamRecordClipper, SamRecord, SamRecord) => (Int, Int)): Unit = {
+    def run(mode: ClippingMode, missing1: Boolean, missing2: Boolean): ((Int, Int), Seq[(Boolean, Int, String)]) = {
+      val (r1, r2) = pair(start1, cigar1, Plus, start2, cigar2, Minus)
+      Seq((r1, missing1), (r2, missing2)).foreach { case (rec, missing) =>
+        if (missing) {
+          rec.bases = SamRecord.MissingBases
+          rec.quals = SamRecord.MissingQuals
+        }
+      }
+      val numClipped = clip(clipper(mode), r1, r2)
+      (numClipped, Seq(r1, r2).map(rec => (rec.mapped, rec.start, rec.cigar.toString)))
+    }
+
+    ClippingMode.values.foreach { mode =>
+      val expected = run(mode, missing1=false, missing2=false)
+      expected._1 should not be (0, 0)
+      withClue(s"$mode: ") { run(mode, missing1=missing1, missing2=missing2) shouldBe expected }
+    }
+  }
+
+  for ((missing1, missing2, which) <- Seq((true, false, "R1"), (false, true, "R2"), (true, true, "either read"))) {
+    Seq(
+      ("that partly overlap",                                100, "50M",    120, "50M"),
+      ("that partly overlap and are soft-clipped",           100, "40M10S", 110, "10S40M"),
+      ("that partly overlap and are hard-clipped",           100, "40M10H", 110, "10H40M"),
+      ("with coincident 5' ends",                            50,  "100M",   1,   "50S50M"),
+      ("with coincident 5' ends and a soft-clip on the 5' end of R2", 50, "100M", 6, "50S45M5S"),
+    ).foreach { case (description, start1, cigar1, start2, cigar2) =>
+      "SamRecordClipper.clipOverlappingReads" should s"clip reads $description the same without bases for $which" in {
+        checkPairWithoutBases(start1, cigar1, start2, cigar2, missing1, missing2) { (clipper, r1, r2) =>
+          clipper.clipOverlappingReads(rec=r1, mate=r2)
+        }
+      }
+    }
+
+    Seq(
+      ("that extend past each other",                         100, "50M",    80,  "50M"),
+      ("that extend past each other and are hard-clipped",    100, "40M10H", 90,  "10H40M"),
+      ("with coincident 5' ends",                             50,  "100M",   1,   "50S50M"),
+      ("whose alignments lie entirely past each other",       301, "15M",    101, "10M5S"),
+    ).foreach { case (description, start1, cigar1, start2, cigar2) =>
+      "SamRecordClipper.clipExtendingPastMateEndsOfFrPair" should s"clip reads $description the same without bases for $which" in {
+        checkPairWithoutBases(start1, cigar1, start2, cigar2, missing1, missing2) { (clipper, r1, r2) =>
+          clipper.clipExtendingPastMateEndsOfFrPair(rec=r1, mate=r2)
+        }
+      }
+    }
   }
 
   "SamRecordClipper.clipOverlappingReads" should "not clip if the reads are not overlapping" in {
