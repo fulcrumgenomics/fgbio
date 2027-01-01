@@ -339,7 +339,7 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
       val mateStart = {
         // When the 5' ends coincide (rec.start == mate.end) the midpoint is the mate's last aligned base, so no mate
         // base lies after it.  The mate then "starts" one past its last base, so that all of its bases are clipped.
-        if (midPoint >= mate.end) mate.length + 1
+        if (midPoint >= mate.end) mate.cigar.lengthOnQuery + 1
         else { // NB: midPoint + 1 lies within the mate's alignment here, but may fall in a deletion
           val pos = midPoint + 1
           mate.readPosAtReferencePos(pos=pos)
@@ -347,7 +347,8 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
             .getOrElse(1)
         }
       }
-      val numOverlappingBasesRead = this.clip3PrimeEndOfRead(rec, rec.cigar.trailingHardClippedBases + rec.length - readEnd)
+      // NB: use the length from the cigar, since the read may not have bases
+      val numOverlappingBasesRead = this.clip3PrimeEndOfRead(rec, rec.cigar.trailingHardClippedBases + rec.cigar.lengthOnQuery - readEnd)
       val numOverlappingBasesMate = this.clip3PrimeEndOfRead(mate, mate.cigar.leadingHardClippedBases + mateStart - 1)
       (numOverlappingBasesRead, numOverlappingBasesMate)
     }
@@ -432,8 +433,8 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
   private def numBasesPastMateUnSoftClippedBoundary(rec: SamRecord, mateUnSoftClippedStart: Int, mateUnSoftClippedEnd: Int): Int = {
     // Fixed 5' clipping can move the reads' 5' ends past each other. Count the whole read on either strand when
     // its alignment lies entirely past the mate's un-soft-clipped boundary.
-    if (rec.positiveStrand && mateUnSoftClippedEnd < rec.start) rec.length
-    else if (rec.negativeStrand && mateUnSoftClippedStart > rec.end) rec.length
+    if (rec.positiveStrand && mateUnSoftClippedEnd < rec.start) rec.cigar.lengthOnQuery
+    else if (rec.negativeStrand && mateUnSoftClippedStart > rec.end) rec.cigar.lengthOnQuery
     else {
       // Walk the read's bases (excluding hard-clipped bases) in reference order, placing soft-clipped bases at the
       // reference positions they would occupy if aligned, and an inserted base just after the reference base it follows
@@ -651,12 +652,11 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
     }
   }
 
-  /** Hard masks (to N) a number of bases starting from the start of the read. */
+  /** Hard masks (to N) a number of bases starting from the start of the read.  The bases and/or qualities may be empty,
+    * if they are absent from the read, in which case they are left empty. */
   private def hardMaskStartOfRead(bases: Array[Byte], quals: Array[Byte], maskBases: Int): Unit = {
-    forloop (from=0, until=maskBases) { i =>
-      bases(i) = NoCallBase
-      quals(i) = NoCallQual
-    }
+    if (bases.nonEmpty) forloop (from=0, until=maskBases) { i => bases(i) = NoCallBase }
+    if (quals.nonEmpty) forloop (from=0, until=maskBases) { i => quals(i) = NoCallQual }
   }
 
   /** Clips extended attributes that are the same length as the bases were prior to clipping. */
@@ -692,6 +692,7 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
     // If the requested length isn't all hard-clipped, and some of it's soft-clipped, then do the thing!
     if (hardClipped < length && softClipped > 0) {
       val lengthToUpgrade = math.min(softClipped, length - hardClipped)
+      val oldLength       = rec.length
       var (elems, bases, quals) = {
         if (fromStart) (rec.cigar.coalesce.elems, rec.bases, rec.quals)
         else (rec.cigar.coalesce.elems.reverse, rec.bases.reverse, rec.quals.reverse)
@@ -734,7 +735,8 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
         rec.quals = quals.reverse
       }
 
-      clipExtendedAttributes(rec, lengthToUpgrade, fromStart=fromStart)
+      // NB: no bases are removed if the read has none, in which case the attributes must not be clipped either
+      clipExtendedAttributes(rec, oldLength - rec.length, fromStart=fromStart)
     }
   }
 

@@ -284,6 +284,24 @@ class BamsTest extends UnitSpec {
     rec.get[Int]("UQ") shouldBe None
   }
 
+  it should "leave NM and MD as they are, and remove UQ, on a mapped read without bases" in {
+    val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=10)
+    val rec     = builder.addFrag(start=100, bases=SamRecord.MissingBases, quals=SamRecord.MissingQuals, attrs=Map("NM" -> 2, "MD" -> "3A4A1", "UQ" -> 40)).get
+    Bams.regenerateNmUqMdTags(rec, DummyRefWalker.get(rec.refIndex))
+    rec[Int]("NM")     shouldBe 2
+    rec[String]("MD")  shouldBe "3A4A1"
+    rec.get[Int]("UQ") shouldBe None
+    rec.basesString    shouldBe SamRecord.MissingBases
+    rec.qualsString    shouldBe SamRecord.MissingQuals
+  }
+
+  it should "not add tags to a mapped read without bases or existing tags" in {
+    val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=10)
+    val rec     = builder.addFrag(start=100, bases=SamRecord.MissingBases, quals=SamRecord.MissingQuals).get
+    Bams.regenerateNmUqMdTags(rec, DummyRefWalker.get(rec.refIndex))
+    Bams.AlignmentTags.foreach { tag => rec.contains(tag) shouldBe false }
+  }
+
   Seq("lower" -> "acgtacgtacgtacgt", "upper" -> "ACGTACGTACGTACGT", "mixed" -> "aCgTAcGtacgtacgt").foreach { case (refCase, refBases) =>
     it should s"write upper case MD bases, and the same NM and UQ, for a reference in $refCase case" in {
       val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=6, baseQuality=20)

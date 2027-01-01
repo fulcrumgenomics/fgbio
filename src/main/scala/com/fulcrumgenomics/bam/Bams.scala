@@ -472,10 +472,12 @@ object Bams extends LazyLogging {
   /**
     * Ensures that any NM/UQ/MD tags on the read are accurate.  If the read is unmapped, any existing
     * values are removed.  If the read is mapped all three tags will have values regenerated, except
-    * that UQ is removed when the read has no base qualities.  A mapped read must have bases.
+    * that UQ is removed when the read has no base qualities.  If a mapped read has no bases (e.g. a
+    * secondary alignment with `*` for SEQ) then the tags cannot be calculated: NM and MD are left as
+    * they are, and UQ is removed.
     *
-    * Reference bases in the MD tag are always upper case, as the SAM specification requires, even when the reference
-    * is soft-masked.
+    * Reference bases in a regenerated MD tag are always upper case, as the SAM specification requires, even when the
+    * reference is soft-masked.
     *
     * @param rec the SamRecord to update
     * @param ref a reference sequence if the record is mapped
@@ -486,6 +488,9 @@ object Bams extends LazyLogging {
       rec(NM.name()) =  null
       rec(UQ.name()) =  null
       rec(MD.name()) =  null
+    }
+    else if (rec.length == 0) {
+      rec(UQ.name()) = null
     }
     else {
       val refBases = ref.getBases
@@ -564,7 +569,8 @@ object Bams extends LazyLogging {
   }
 
   /** Builds a [[com.fulcrumgenomics.commons.io.Writer]] of [[com.fulcrumgenomics.bam.api.SamRecord]]s that regenerates
-    * the NM, UQ, and MD tags using the given map of reference sequences.
+    * the NM, UQ, and MD tags using the given reference sequences.  See [[regenerateNmUqMdTags]] for the tags that are
+    * removed or left as they are, for example when a mapped read has no bases.
     *
     * @param writer the writer to write to
     * @param ref the path to the reference FASTA

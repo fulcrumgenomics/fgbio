@@ -58,7 +58,9 @@ import htsjdk.samtools.SamPairUtil
     |The output sort order may be specified with `--sort-order`.  If not given, then the output will be in the same
     |order as input.
     |
-    |Any existing `NM`, `UQ` and `MD` tags are repaired, and mate-pair information updated.
+    |Any existing `NM`, `UQ` and `MD` tags are repaired, and mate-pair information updated.  For mapped reads without
+    |bases (i.e. `*` for the sequence), `NM` and `MD` cannot be recalculated and are left as they are, unless clipping
+    |removed them, and `UQ` is removed.
     |
     |Three clipping modes are supported:
     |1. `Soft` - soft-clip the bases and qualities.
