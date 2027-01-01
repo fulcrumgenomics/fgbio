@@ -101,8 +101,8 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
     *
     * If is unmapped or the numberOfBasesToClip is < 1 nothing is done.
     *
-    * If the read has fewer clippable bases than requested clipping, the read is
-    * unmapped.
+    * If the read has no more clippable bases than requested clipping, the read is
+    * unmapped and its alignment tags (MD, NM, and UQ) are removed.
     *
     * If hard-clipping is requested and the read has existing soft-clipping at the start
     * it is converted to hard-clipping before adding further clipping.
@@ -123,6 +123,7 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
     }
     else if (numClippable <= numberOfBasesToClip) {
       SAMUtils.makeReadUnmapped(rec.asSam)
+      cleanupClippedRecord(rec)
       numClippable
     }
     else {
@@ -147,8 +148,8 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
     *
     * If is unmapped or the numberOfBasesToClip is < 1 nothing is done.
     *
-    * If the read has fewer clippable bases than requested clipping, the read is
-    * unmapped.
+    * If the read has no more clippable bases than requested clipping, the read is
+    * unmapped and its alignment tags (MD, NM, and UQ) are removed.
     *
     * If hard-clipping is requested and the read has existing soft-clipping at the end
     * it is converted to hard-clipping before adding further clipping.
@@ -169,6 +170,7 @@ class SamRecordClipper(val mode: ClippingMode, val autoClipAttributes: Boolean) 
     }
     else if (numClippable <= numberOfBasesToClip) {
       SAMUtils.makeReadUnmapped(rec.asSam)
+      cleanupClippedRecord(rec)
       numClippable
     }
     else {

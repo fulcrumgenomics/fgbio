@@ -172,6 +172,25 @@ class SamRecordClipperTest extends UnitSpec with OptionValues {
     rec.cigar shouldBe Cigar.empty
   }
 
+  for (mode <- ClippingMode.values; strand <- Seq(Plus, Minus)) {
+    it should s"remove the NM, UQ, and MD tags when it unmaps a read with mode=$mode and strand=$strand" in {
+      val rec = r(10, "50M", strand=strand, attrs=Map("NM" -> 7, "UQ" -> 7, "MD" -> "50", "RX" -> "ACGT"))
+      clipper(mode).clipStartOfAlignment(rec, 50) shouldBe 50
+      rec.unmapped shouldBe true
+      Seq("NM", "UQ", "MD").foreach { tag => rec.contains(tag) shouldBe false }
+      rec[String]("RX") shouldBe "ACGT"
+    }
+  }
+
+  it should "leave the NM, UQ, and MD tags of a read that is already unmapped as they are" in {
+    val rec = r(10, "50M", attrs=Map("NM" -> 7, "UQ" -> 7, "MD" -> "50"))
+    rec.unmapped = true
+    clipper(Soft).clipStartOfAlignment(rec, 50) shouldBe 0
+    rec[Int]("NM")    shouldBe 7
+    rec[Int]("UQ")    shouldBe 7
+    rec[String]("MD") shouldBe "50"
+  }
+
   for (mode <- ClippingMode.values; auto <- Seq(true, false)) {
     it should s"correctly handle auto-trimming of attribute with auto=$auto and mode=$mode" in {
       val rec = r(10, "20M")
@@ -313,6 +332,25 @@ class SamRecordClipperTest extends UnitSpec with OptionValues {
     clipper(Soft).clipEndOfAlignment(rec, 50) shouldBe 40 // 40M
     rec.unmapped shouldBe true
     rec.cigar shouldBe Cigar.empty
+  }
+
+  for (mode <- ClippingMode.values; strand <- Seq(Plus, Minus)) {
+    it should s"remove the NM, UQ, and MD tags when it unmaps a read with mode=$mode and strand=$strand" in {
+      val rec = r(10, "50M", strand=strand, attrs=Map("NM" -> 7, "UQ" -> 7, "MD" -> "50", "RX" -> "ACGT"))
+      clipper(mode).clipEndOfAlignment(rec, 50) shouldBe 50
+      rec.unmapped shouldBe true
+      Seq("NM", "UQ", "MD").foreach { tag => rec.contains(tag) shouldBe false }
+      rec[String]("RX") shouldBe "ACGT"
+    }
+  }
+
+  it should "leave the NM, UQ, and MD tags of a read that is already unmapped as they are" in {
+    val rec = r(10, "50M", attrs=Map("NM" -> 7, "UQ" -> 7, "MD" -> "50"))
+    rec.unmapped = true
+    clipper(Soft).clipEndOfAlignment(rec, 50) shouldBe 0
+    rec[Int]("NM")    shouldBe 7
+    rec[Int]("UQ")    shouldBe 7
+    rec[String]("MD") shouldBe "50"
   }
 
   for (mode <- ClippingMode.values; auto <- Seq(true, false)) {
