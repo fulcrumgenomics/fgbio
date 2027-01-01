@@ -274,6 +274,16 @@ class BamsTest extends UnitSpec {
     rec[Int]("UQ")    shouldBe 40
   }
 
+  it should "remove UQ from a mapped read without base qualities" in {
+    val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=10)
+    val rec = builder.addFrag(start=100, bases="AAACAAAATA", attrs=Map("NM" -> 7, "MD" -> "6A7C8T9G", "UQ" -> 237)).get
+    rec.quals = Array.emptyByteArray
+    Bams.regenerateNmUqMdTags(rec, DummyRefWalker.get(rec.refIndex))
+    rec[Int]("NM")     shouldBe 2
+    rec[String]("MD")  shouldBe "3A4A1"
+    rec.get[Int]("UQ") shouldBe None
+  }
+
   Seq("lower" -> "acgtacgtacgtacgt", "upper" -> "ACGTACGTACGTACGT", "mixed" -> "aCgTAcGtacgtacgt").foreach { case (refCase, refBases) =>
     it should s"write upper case MD bases, and the same NM and UQ, for a reference in $refCase case" in {
       val builder = new SamBuilder(sort=Some(SamOrder.Coordinate), readLength=6, baseQuality=20)

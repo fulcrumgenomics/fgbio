@@ -472,7 +472,7 @@ object Bams extends LazyLogging {
   /**
     * Ensures that any NM/UQ/MD tags on the read are accurate.  If the read is unmapped, any existing
     * values are removed.  If the read is mapped all three tags will have values regenerated, except
-    * that UQ is left as is when the read has no base qualities.
+    * that UQ is removed when the read has no base qualities.  A mapped read must have bases.
     *
     * Reference bases in the MD tag are always upper case, as the SAM specification requires, even when the reference
     * is soft-masked.
@@ -495,6 +495,9 @@ object Bams extends LazyLogging {
       rec(MD.name()) = rec[String](MD.name()).toUpperCase
       if (rec.quals != null && rec.quals.length != 0) {
         rec(SAMTag.UQ.name) = SequenceUtil.sumQualitiesOfMismatches(rec.asSam, refBases, 0)
+      }
+      else {
+        rec(UQ.name()) = null
       }
     }
   }
